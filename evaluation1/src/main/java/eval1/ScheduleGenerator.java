@@ -13,14 +13,17 @@ public class ScheduleGenerator {
     private static final int BREAK_MINUTES = 10;
 
     public static class Result {
+        private final LocalDate planDate;
         private final List<Task> scheduled;
         private final List<String> unscheduled;
 
-        private Result(List<Task> scheduled, List<String> unscheduled) {
+        private Result(LocalDate planDate, List<Task> scheduled, List<String> unscheduled) {
+            this.planDate = planDate;
             this.scheduled = scheduled;
             this.unscheduled = unscheduled;
         }
 
+        public LocalDate getPlanDate() { return planDate; }
         public List<Task> getScheduled() { return new ArrayList<>(scheduled); }
         public List<String> getUnscheduled() { return new ArrayList<>(unscheduled); }
     }
@@ -41,6 +44,12 @@ public class ScheduleGenerator {
         if (remainder != 0) cursor = cursor.plusMinutes(5 - remainder);
         LocalDateTime opening = day.atTime(DAY_START);
         LocalDateTime closing = day.atTime(DAY_END);
+        if (!cursor.isBefore(closing)) {
+            day = day.plusDays(1);
+            opening = day.atTime(DAY_START);
+            closing = day.atTime(DAY_END);
+            cursor = opening;
+        }
         if (cursor.isBefore(opening)) cursor = opening;
 
         ArrayList<Task> scheduled = new ArrayList<>();
@@ -63,6 +72,6 @@ public class ScheduleGenerator {
                 cursor = end.plusMinutes(BREAK_MINUTES);
             }
         }
-        return new Result(scheduled, unscheduled);
+        return new Result(day, scheduled, unscheduled);
     }
 }

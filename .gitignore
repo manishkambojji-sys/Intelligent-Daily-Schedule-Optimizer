@@ -1,8 +1,8 @@
-# Java compiled files
+# Java compiled files (web and independent Evaluation 1 outputs)
 *.class
-out/
+/out/
 bin/
-evaluation1/out/
+/evaluation1/out/
 
 # IDE files
 .idea/
@@ -18,3 +18,7 @@ evaluation1/out/
 
 # Logs
 *.log
+
+# Database backups contain private user data and credentials metadata
+backups/
+lib/*.jar
