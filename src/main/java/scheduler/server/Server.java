@@ -243,9 +243,10 @@ public final class Server {
         String sort = query.getOrDefault("sort", "deadline");
         List<Task> visible = filterTasks(all, search, status, priority, sort, LocalDateTime.now());
         String view = query.getOrDefault("view", "dashboard");
+        String activeNav = view.equals("dashboard") ? query.getOrDefault("status", "dashboard") : view;
         StringBuilder body = new StringBuilder("<section class=hero><div><p class=eyebrow>YOUR DAY, IN FOCUS</p><h1>Make room for what matters.</h1><p class=muted>Prioritize work, protect deadlines, and keep a realistic daily plan.</p></div><div class=hero-date>")
                 .append(LocalDate.now()).append("<small>Today</small></div></section><div class=dashboard-shell>")
-                .append(nav(csrf, view.equals("dashboard") ? status : view)).append("<div class=dashboard-content>").append(stats(all));
+                .append(nav(csrf, activeNav)).append("<div class=dashboard-content>").append(stats(all));
         if (view.equals("schedule")) {
             body.append(scheduleView(plan));
         } else if (view.equals("summary")) {
