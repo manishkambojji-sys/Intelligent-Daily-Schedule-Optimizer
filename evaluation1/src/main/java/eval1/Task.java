@@ -28,7 +28,8 @@ public class Task {
     }
 
     public void update(String title, Priority priority, LocalDateTime deadline, int durationMinutes) {
-        if (title == null || title.isBlank()) throw new IllegalArgumentException("Title cannot be empty.");
+        if (title == null || title.isBlank() || title.trim().length() > 150)
+            throw new IllegalArgumentException("Title must contain 1 to 150 characters.");
         if (priority == null) throw new IllegalArgumentException("Choose a priority.");
         if (deadline == null) throw new IllegalArgumentException("Deadline is required.");
         if (durationMinutes < 1 || durationMinutes > 720) throw new IllegalArgumentException("Duration must be from 1 to 720 minutes.");

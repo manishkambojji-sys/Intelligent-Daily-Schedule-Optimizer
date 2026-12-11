@@ -9,7 +9,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /** Main Swing interface. Business operations are delegated to TaskManager and ScheduleGenerator. */
 public final class SchedulerGUI extends JFrame {
@@ -25,7 +27,7 @@ public final class SchedulerGUI extends JFrame {
     private static final Color LOW = new Color(74, 222, 128);
     private static final DateTimeFormatter FORM_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private enum Page { DASHBOARD, ALL, PENDING, OVERDUE, SCHEDULE, SUMMARY }
+    private enum Page { DASHBOARD, ALL, PENDING, COMPLETED, OVERDUE, SCHEDULE, SUMMARY }
     private final TaskManager manager = new TaskManager();
     private final ScheduleGenerator scheduler = new ScheduleGenerator();
     private final TaskTableModel model = new TaskTableModel();
@@ -38,9 +40,15 @@ public final class SchedulerGUI extends JFrame {
     private final JButton edit = button("Edit", SURFACE, TEXT);
     private final JButton delete = button("Delete", SURFACE, TEXT);
     private final JButton complete = button("Mark Complete", SURFACE, TEXT);
-    private final JButton sort = button("Sort by Priority", SURFACE, TEXT);
+    private final JButton sort = button("Apply Sort", SURFACE, TEXT);
     private final JButton refresh = button("Refresh", SURFACE, TEXT);
     private final JButton generate = button("Generate Schedule", ACCENT, TEXT);
+    private final JTextField search = new JTextField(18);
+    private final JComboBox<String> priorityFilter = new JComboBox<>(new String[]{"All priorities", "High", "Medium", "Low"});
+    private final JComboBox<String> statusFilter = new JComboBox<>(new String[]{"All statuses", "Pending", "Completed", "Overdue"});
+    private final JComboBox<String> sortOrder = new JComboBox<>(new String[]{"Priority", "Deadline", "Duration"});
+    private final JLabel feedback = label(" ", 12, MUTED, false);
+    private final JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
     private Page page = Page.DASHBOARD;
     private ScheduleGenerator.Result scheduleResult;
 
@@ -75,6 +83,7 @@ public final class SchedulerGUI extends JFrame {
         addNav(bar, "Dashboard", Page.DASHBOARD);
         addNav(bar, "All Tasks", Page.ALL);
         addNav(bar, "Pending Tasks", Page.PENDING);
+        addNav(bar, "Completed Tasks", Page.COMPLETED);
         addNav(bar, "Overdue Tasks", Page.OVERDUE);
         addNav(bar, "Schedule", Page.SCHEDULE);
         addNav(bar, "Daily Summary", Page.SUMMARY);
@@ -129,15 +138,25 @@ public final class SchedulerGUI extends JFrame {
         actions.setOpaque(false);
         actions.add(add); actions.add(edit); actions.add(delete); actions.add(complete);
         actions.add(sort); actions.add(refresh); actions.add(generate);
+        filters.setOpaque(false);
+        search.setToolTipText("Search task titles");
+        styleFilter(search); styleFilter(priorityFilter); styleFilter(statusFilter); styleFilter(sortOrder);
+        filters.add(label("Search", 11, MUTED, true)); filters.add(search);
+        filters.add(priorityFilter); filters.add(statusFilter);
+        filters.add(label("Sort by", 11, MUTED, true)); filters.add(sortOrder);
         top.add(heading);
         top.add(Box.createVerticalStrut(20));
         top.add(stats);
         top.add(Box.createVerticalStrut(16));
         top.add(actions);
+        top.add(Box.createVerticalStrut(8));
+        top.add(filters);
+        feedback.setBorder(new EmptyBorder(5, 3, 0, 0));
 
         view.setOpaque(false);
         workspace.add(top, BorderLayout.NORTH);
         workspace.add(view, BorderLayout.CENTER);
+        workspace.add(feedback, BorderLayout.SOUTH);
         return workspace;
     }
 
@@ -160,14 +179,21 @@ public final class SchedulerGUI extends JFrame {
         complete.addActionListener(e -> completeTask());
         refresh.addActionListener(e -> renderPage());
         sort.addActionListener(e -> {
-            model.showTasks(manager.getTasksSorted());
-            styleTable();
-            showTable("Pending tasks sorted by priority, deadline and duration");
+            renderPage();
+            showToast("Tasks sorted by " + sortOrder.getSelectedItem() + ".");
         });
         generate.addActionListener(e -> {
             scheduleResult = scheduler.generate(manager.getPendingTasks(), LocalDateTime.now());
             showPage(Page.SCHEDULE);
         });
+        search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent event) { renderPage(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent event) { renderPage(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent event) { renderPage(); }
+        });
+        priorityFilter.addActionListener(e -> renderPage());
+        statusFilter.addActionListener(e -> renderPage());
+        sortOrder.addActionListener(e -> renderPage());
     }
 
     private void showPage(Page selected) {
@@ -176,13 +202,16 @@ public final class SchedulerGUI extends JFrame {
             case DASHBOARD: title.setText("Dashboard"); subtitle.setText("Your tasks and progress at a glance."); break;
             case ALL: title.setText("All Tasks"); subtitle.setText("Manage every task in your list."); break;
             case PENDING: title.setText("Pending Tasks"); subtitle.setText("Incomplete tasks ready for planning."); break;
+            case COMPLETED: title.setText("Completed Tasks"); subtitle.setText("Work you have already finished."); break;
             case OVERDUE: title.setText("Overdue Tasks"); subtitle.setText("Tasks whose deadlines have passed."); break;
             case SCHEDULE: title.setText("Daily Schedule"); subtitle.setText("Generated from pending tasks · 09:00–21:00 work window."); break;
             default: title.setText("Daily Summary"); subtitle.setText("Task totals, progress and schedule details."); break;
         }
-        boolean taskPage = selected == Page.DASHBOARD || selected == Page.ALL || selected == Page.PENDING || selected == Page.OVERDUE;
+        boolean taskPage = selected == Page.DASHBOARD || selected == Page.ALL || selected == Page.PENDING || selected == Page.COMPLETED || selected == Page.OVERDUE;
         add.setVisible(taskPage); edit.setVisible(taskPage); delete.setVisible(taskPage);
         complete.setVisible(taskPage); sort.setVisible(taskPage); refresh.setVisible(true);
+        search.setVisible(taskPage); priorityFilter.setVisible(taskPage); statusFilter.setVisible(taskPage); sortOrder.setVisible(taskPage);
+        filters.setVisible(taskPage);
         generate.setVisible(selected == Page.SCHEDULE);
         renderPage();
     }
@@ -193,19 +222,13 @@ public final class SchedulerGUI extends JFrame {
         switch (page) {
             case DASHBOARD:
             case ALL:
-                model.showTasks(manager.getAllTasks());
-                styleTable();
-                showTable(page == Page.DASHBOARD ? "Task overview" : "All tasks");
-                break;
             case PENDING:
-                model.showTasks(manager.getPendingTasks());
-                styleTable();
-                showTable("Incomplete tasks");
-                break;
+            case COMPLETED:
             case OVERDUE:
-                model.showTasks(manager.getOverdueTasks(LocalDateTime.now()));
+                model.showTasks(getVisibleTasks());
                 styleTable();
-                showTable("Overdue tasks · review these first");
+                showTable(page == Page.DASHBOARD ? "Task overview" : page == Page.PENDING ? "Incomplete tasks"
+                        : page == Page.COMPLETED ? "Completed tasks" : page == Page.OVERDUE ? "Overdue tasks · review these first" : "All tasks");
                 break;
             case SCHEDULE: showSchedule(); break;
             case SUMMARY: showSummary(); break;
@@ -218,7 +241,15 @@ public final class SchedulerGUI extends JFrame {
         JPanel card = cardPanel();
         card.setLayout(new BorderLayout(0, 11));
         card.add(label(heading, 14, TEXT, true), BorderLayout.NORTH);
-        card.add(tableScroll(), BorderLayout.CENTER);
+        if (model.getRowCount() == 0) {
+            String message = manager.getAllTasks().isEmpty() ? "No tasks yet — use Add Task to get started."
+                    : "No tasks match the current search and filters.";
+            JLabel empty = label(message, 13, MUTED, false);
+            empty.setBorder(new EmptyBorder(24, 8, 24, 8));
+            card.add(empty, BorderLayout.CENTER);
+        } else {
+            card.add(tableScroll(), BorderLayout.CENTER);
+        }
         view.removeAll();
         view.add(card, BorderLayout.CENTER);
     }
@@ -229,10 +260,15 @@ public final class SchedulerGUI extends JFrame {
         List<Task> scheduled = scheduleResult == null ? new ArrayList<>() : scheduleResult.getScheduled();
         model.showSchedule(scheduled);
         styleTable();
-        card.add(label(scheduleResult == null ? "Generate a schedule to view time slots" : "Plan for " + LocalDate.now(), 14, TEXT, true), BorderLayout.NORTH);
+        card.add(label(scheduleResult == null ? "Generate a schedule to view time slots" : "Plan for " + scheduleResult.getPlanDate(), 14, TEXT, true), BorderLayout.NORTH);
         JPanel body = new JPanel(new BorderLayout(0, 11));
         body.setOpaque(false);
-        body.add(tableScroll(), BorderLayout.CENTER);
+        if (scheduled.isEmpty()) {
+            body.add(label(scheduleResult == null ? "Choose Generate Schedule to build a plan." : "No tasks fit this plan.", 13, MUTED, false), BorderLayout.CENTER);
+        } else {
+            body.add(new TimelinePanel(scheduled), BorderLayout.NORTH);
+            body.add(tableScroll(), BorderLayout.CENTER);
+        }
         JTextArea rejected = new JTextArea();
         rejected.setEditable(false);
         rejected.setLineWrap(true);
@@ -317,6 +353,42 @@ public final class SchedulerGUI extends JFrame {
         statValues[3].setText(String.valueOf(overdue));
     }
 
+    private List<Task> getVisibleTasks() {
+        List<Task> result = switch (page) {
+            case PENDING -> new ArrayList<>(manager.getPendingTasks());
+            case COMPLETED -> {
+                ArrayList<Task> completedTasks = new ArrayList<>();
+                for (Task task : manager.getAllTasks()) if (task.isCompleted()) completedTasks.add(task);
+                yield completedTasks;
+            }
+            case OVERDUE -> new ArrayList<>(manager.getOverdueTasks(LocalDateTime.now()));
+            default -> new ArrayList<>(manager.getAllTasks());
+        };
+        String query = search.getText().trim().toLowerCase(Locale.ROOT);
+        String selectedPriority = String.valueOf(priorityFilter.getSelectedItem());
+        String selectedStatus = String.valueOf(statusFilter.getSelectedItem());
+        result.removeIf(task -> !task.getTitle().toLowerCase(Locale.ROOT).contains(query)
+                || (!selectedPriority.startsWith("All") && !task.getPriority().toString().equals(selectedPriority))
+                || (!selectedStatus.startsWith("All") && !statusMatches(task, selectedStatus)));
+        Comparator<Task> comparator = switch (String.valueOf(sortOrder.getSelectedItem())) {
+            case "Deadline" -> Comparator.comparing(Task::getDeadline);
+            case "Duration" -> Comparator.comparingInt(Task::getDurationMinutes).thenComparing(Task::getDeadline);
+            default -> Comparator.comparingInt((Task task) -> task.getPriority().getRank()).reversed()
+                    .thenComparing(Task::getDeadline).thenComparingInt(Task::getDurationMinutes);
+        };
+        result.sort(comparator);
+        return result;
+    }
+
+    private boolean statusMatches(Task task, String selectedStatus) {
+        return switch (selectedStatus) {
+            case "Pending" -> !task.isCompleted() && !task.isOverdue(LocalDateTime.now());
+            case "Completed" -> task.isCompleted();
+            case "Overdue" -> task.isOverdue(LocalDateTime.now());
+            default -> true;
+        };
+    }
+
     private void addTask() {
         TaskDraft draft = TaskDialog.show(this, null);
         if (draft == null) return;
@@ -366,8 +438,15 @@ public final class SchedulerGUI extends JFrame {
 
     private void afterChange(String message) {
         scheduleResult = null;
-        setTitle("Intelligent Daily Schedule Optimizer — " + message);
+        showToast(message);
         renderPage();
+    }
+
+    private void showToast(String message) {
+        feedback.setText(message);
+        javax.swing.Timer timer = new javax.swing.Timer(2600, event -> feedback.setText(" "));
+        timer.setRepeats(false);
+        timer.start();
     }
 
     private void styleTable() {
@@ -412,6 +491,13 @@ public final class SchedulerGUI extends JFrame {
         return label;
     }
 
+    private static void styleFilter(JComponent component) {
+        component.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        component.setForeground(TEXT);
+        component.setBackground(SURFACE);
+        component.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(BORDER), new EmptyBorder(5, 7, 5, 7)));
+    }
+
     private static JButton button(String text, Color background, Color foreground) {
         JButton button = new JButton(text);
         button.setFont(new Font("SansSerif", Font.BOLD, 12));
@@ -446,6 +532,53 @@ public final class SchedulerGUI extends JFrame {
         }
     }
 
+    /** Compact visual day strip so scheduled slots can be read at a glance. */
+    private static final class TimelinePanel extends JPanel {
+        private static final int LEFT = 96;
+        private final List<Task> tasks;
+
+        TimelinePanel(List<Task> tasks) {
+            this.tasks = new ArrayList<>(tasks);
+            setBackground(SURFACE);
+            setPreferredSize(new Dimension(640, 34 + tasks.size() * 34));
+            setBorder(new EmptyBorder(3, 3, 3, 3));
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int width = Math.max(180, getWidth() - LEFT - 18);
+            int top = 24;
+            g.setFont(new Font("SansSerif", Font.PLAIN, 10));
+            for (int hour = 9; hour <= 21; hour += 3) {
+                int x = LEFT + (hour - 9) * width / 12;
+                g.setColor(BORDER);
+                g.drawLine(x, top - 7, x, top + tasks.size() * 34 - 5);
+                g.setColor(MUTED);
+                g.drawString(String.format("%02d:00", hour), x - 16, 12);
+            }
+            for (int i = 0; i < tasks.size(); i++) {
+                Task task = tasks.get(i);
+                int y = top + i * 34;
+                int startMinutes = (task.getScheduledStart().getHour() - 9) * 60 + task.getScheduledStart().getMinute();
+                int endMinutes = startMinutes + task.getDurationMinutes();
+                int x = LEFT + startMinutes * width / 720;
+                int barWidth = Math.max(4, (endMinutes - startMinutes) * width / 720);
+                Color accent = task.getPriority() == Priority.HIGH ? HIGH : task.getPriority() == Priority.MEDIUM ? MEDIUM : LOW;
+                g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 42));
+                g.fillRoundRect(LEFT, y, width, 22, 8, 8);
+                g.setColor(accent);
+                g.fillRoundRect(x, y, barWidth, 22, 8, 8);
+                g.setColor(TEXT);
+                String text = task.getScheduledStart().format(DateTimeFormatter.ofPattern("HH:mm"))
+                        + "  " + task.getTitle();
+                g.drawString(text, 8, y + 16);
+            }
+            g.dispose();
+        }
+    }
+
     private static final class TaskDraft {
         final String title;
         final Priority priority;
@@ -464,6 +597,12 @@ public final class SchedulerGUI extends JFrame {
             form.setBackground(BG);
             form.setBorder(new EmptyBorder(20, 22, 18, 22));
             JTextField taskTitle = new JTextField(existing == null ? "" : existing.getTitle(), 25);
+            taskTitle.setDocument(new javax.swing.text.PlainDocument() {
+                @Override public void insertString(int offset, String text, javax.swing.text.AttributeSet attributes)
+                        throws javax.swing.text.BadLocationException {
+                    if (text != null && getLength() + text.length() <= 150) super.insertString(offset, text, attributes);
+                }
+            });
             JComboBox<Priority> priority = new JComboBox<>(new Priority[]{Priority.HIGH, Priority.MEDIUM, Priority.LOW});
             priority.setSelectedItem(existing == null ? Priority.MEDIUM : existing.getPriority());
             JTextField deadline = new JTextField(existing == null
